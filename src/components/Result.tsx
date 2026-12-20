@@ -8,9 +8,10 @@ export const Result = ({ version, input }: { version: string; input: string }) =
 
   const result = useMemo(() => {
     if (esModuleLexer === undefined) return { type: 'loading' } as const
+    if (esModuleLexer.type === 'error') return esModuleLexer
 
     try {
-      return { type: 'success', value: esModuleLexer.parse(input) } as const
+      return { type: 'success', value: esModuleLexer.value.parse(input) } as const
     } catch (e) {
       return { type: 'error', value: e } as const
     }

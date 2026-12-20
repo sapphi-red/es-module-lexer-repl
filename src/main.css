@@ -89,10 +89,12 @@ main {
 .value-chunk[data-type~='import-statement'] {
   background: #082f49;
 }
-.value-chunk[data-type~='import-assertion'] {
+.value-chunk[data-type~='import-assertion'],
+.value-chunk[data-type~='import-attributes'] {
   background: #4c1d95;
 }
-.value-chunk[data-type~='import-assertion']::after {
+.value-chunk[data-type~='import-assertion']::after,
+.value-chunk[data-type~='import-attributes']::after {
   content: ' ';
 }
 .value-chunk[data-type~='dynamic-import'] {
@@ -101,10 +103,12 @@ main {
 .value-chunk[data-type~='dynamic-import']::after {
   content: ' ';
 }
-.value-chunk[data-type~='export-exported-name'] {
+.value-chunk[data-type~='export-exported-name'],
+.value-chunk[data-type~='export-reexport'] {
   background: #022c22;
 }
-.value-chunk[data-type~='export-local-name'] {
+.value-chunk[data-type~='export-local-name'],
+.value-chunk[data-type~='export-imported-name'] {
   color: #6ee7b7;
 }
 

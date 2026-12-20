@@ -3,17 +3,46 @@ import { useCallback, useMemo, useState } from 'preact/hooks'
 import { ParseResult } from '../types'
 import { createPortal } from 'preact/compat'
 import { isVersionLower } from './parseVersion'
-import { ImportType } from 'es-module-lexer'
+import type { StaticImport } from 'es-module-lexer'
+import type { ImportType } from 'es-module-lexer-v2'
 
 type ImportPhaseKind = '' | '-defer' | '-source'
-type ImportTypeKind = `static${ImportPhaseKind}` | `dynamic${ImportPhaseKind}` | 'meta'
+type ImportTypeKind =
+  | `static${ImportPhaseKind}`
+  | `dynamic${ImportPhaseKind}`
+  | 'meta'
+  | 'reexport-star'
+const legacyImportTypes = {
+  1: 'static',
+  2: 'dynamic',
+  3: 'meta',
+  4: 'static-source',
+  5: 'dynamic-source',
+  6: 'static-defer',
+  7: 'dynamic-defer',
+} satisfies { [type in ImportType]: ImportTypeKind }
+
 type RecordMeta =
-  | { type: 'import-module-specifier'; value: string | undefined }
-  | { type: 'import-statement'; importType: ImportTypeKind }
+  | { type: 'import-module-specifier'; value: string | undefined; glob?: boolean }
+  | {
+      type: 'import-statement'
+      importType: ImportTypeKind
+      typeOnly?: boolean
+      probablyTypeOnly?: boolean
+    }
   | { type: 'import-assertion' }
+  | { type: 'import-attributes'; attributes: StaticImport['attributes']; dynamic: boolean }
   | { type: 'dynamic-import' }
-  | { type: 'export-exported-name'; value: string | undefined }
+  | { type: 'export-exported-name'; value: string | undefined; typeOnly?: boolean }
   | { type: 'export-local-name'; value: string | undefined }
+  | { type: 'export-imported-name'; value: string | null }
+  | {
+      type: 'export-reexport'
+      name?: string
+      from: string
+      importName?: string | null
+      typeOnly: boolean
+    }
 type Record = {
   start: number
   end: number
@@ -68,45 +97,45 @@ export const ResultCode = ({
       }
     }
 
-    const getImportType = (
-      // t does not exist in old versions
-      t: ImportType | undefined,
-      d: number,
-    ): ImportTypeKind => {
-      if (t !== undefined) {
-        switch (t) {
-          case ImportType.Static:
-            return 'static'
-          case ImportType.StaticDeferPhase:
-            return 'static-defer'
-          case ImportType.StaticSourcePhase:
-            return 'static-source'
-          case ImportType.Dynamic:
-            return 'dynamic'
-          case ImportType.DynamicDeferPhase:
-            return 'dynamic-defer'
-          case ImportType.DynamicSourcePhase:
-            return 'dynamic-source'
-          case ImportType.ImportMeta:
-            return 'meta'
-          default:
-            t satisfies never
-        }
-      }
-      if (d === -2) return 'meta'
-      if (d === -1) return 'static'
-      if (d >= 0) return 'dynamic'
-      throw new Error(`Invalid d value ${d}`)
-    }
-
     for (const imp of result[0]) {
+      if ('type' in imp) {
+        let importType: ImportTypeKind = imp.type === 'import-meta' ? 'meta' : imp.type
+        if ((imp.type === 'static' || imp.type === 'dynamic') && imp.phase) {
+          importType = `${imp.type}-${imp.phase}`
+        }
+        addRecord(imp.importStart, imp.importEnd, {
+          type: 'import-statement',
+          importType,
+          typeOnly: 'typeOnly' in imp && imp.typeOnly,
+          probablyTypeOnly: imp.type === 'dynamic' && imp.probablyTypeOnly,
+        })
+        if (imp.type !== 'import-meta') {
+          addRecord(imp.start, imp.end, {
+            type: 'import-module-specifier',
+            value: imp.specifier,
+            glob: imp.type === 'dynamic' && imp.glob,
+          })
+          if (imp.attributesStart >= 0) {
+            addRecord(imp.attributesStart, imp.attributesStart, {
+              type: 'import-attributes',
+              attributes: imp.attributes,
+              dynamic: imp.type === 'dynamic',
+            })
+          }
+        }
+        if (imp.type === 'dynamic') {
+          addRecord(imp.dynamicStart, imp.dynamicStart, { type: 'dynamic-import' })
+        }
+        continue
+      }
+
       addRecord(imp.s, imp.e, {
         type: 'import-module-specifier',
         value: imp.n,
       })
       addRecord(imp.ss, imp.se, {
         type: 'import-statement',
-        importType: getImportType(imp.t, imp.d),
+        importType: getLegacyImportType(imp.t, imp.d),
       })
       if (imp.a >= 0) {
         addRecord(imp.a, imp.a, { type: 'import-assertion' })
@@ -118,6 +147,36 @@ export const ResultCode = ({
 
     if (!isVersionLower(version, '1.0.0')) {
       for (const exp of result[1]) {
+        if ('type' in exp) {
+          if (exp.type === 'direct') {
+            addRecord(exp.start, exp.end, {
+              type: 'export-exported-name',
+              value: exp.name,
+              typeOnly: exp.typeOnly,
+            })
+            if (exp.localStart >= 0) {
+              addRecord(exp.localStart, exp.localEnd, {
+                type: 'export-local-name',
+                value: exp.localName,
+              })
+            }
+          } else {
+            addRecord(exp.start, exp.end, {
+              type: 'export-reexport',
+              from: exp.from,
+              typeOnly: exp.typeOnly,
+              ...(exp.type === 'reexport' && { name: exp.name, importName: exp.importName }),
+            })
+            if (exp.type === 'reexport' && exp.importNameStart >= 0) {
+              addRecord(exp.importNameStart, exp.importNameEnd, {
+                type: 'export-imported-name',
+                value: exp.importName,
+              })
+            }
+          }
+          continue
+        }
+
         addRecord(exp.s, exp.e, { type: 'export-exported-name', value: exp.n })
         if (exp.ls >= 0) {
           addRecord(exp.ls, exp.le, { type: 'export-local-name', value: exp.ln })
@@ -158,6 +217,15 @@ export const ResultCode = ({
   }, [result, source, version])
 
   return <div class="result-code">{chunks}</div>
+}
+
+const getLegacyImportType = (t: ImportType | undefined, d: number): ImportTypeKind => {
+  // Early releases only report the dynamic import start or a sentinel value.
+  if (t !== undefined && t in legacyImportTypes) return legacyImportTypes[t]
+  if (d === -2) return 'meta'
+  if (d === -1) return 'static'
+  if (d >= 0) return 'dynamic'
+  throw new Error(`Invalid d value ${d}`)
 }
 
 type Position = {
@@ -232,17 +300,50 @@ const ResultCodeValueTooltip = ({
           const type = v.type
           switch (type) {
             case 'import-statement':
-              return <li key={i}>Import Statement (type: {v.importType})</li>
+              return (
+                <li key={i}>
+                  Import Statement (type: {v.importType}){v.typeOnly ? ' · Type-only' : null}
+                  {v.probablyTypeOnly ? ' · Probably type-only' : null}
+                </li>
+              )
             case 'import-module-specifier':
-              return <li key={i}>Import Module Specifier: {JSON.stringify(v.value)}</li>
+              return (
+                <li key={i}>
+                  {v.glob ? 'Import Module Specifier Glob' : 'Import Module Specifier'}:{' '}
+                  {JSON.stringify(v.value)}
+                </li>
+              )
             case 'dynamic-import':
               return <li key={i}>Dynamic Import Start Position</li>
             case 'import-assertion':
               return <li key={i}>Import Assertion Start Position</li>
+            case 'import-attributes':
+              return (
+                <li key={i}>
+                  {v.dynamic ? 'Dynamic Import Options' : 'Import Attributes'} Start Position
+                  {v.attributes ? ` (${JSON.stringify(v.attributes)})` : null}
+                </li>
+              )
             case 'export-exported-name':
-              return <li key={i}>Export Exported Name: {JSON.stringify(v.value)}</li>
+              return (
+                <li key={i}>
+                  Export Exported Name: {JSON.stringify(v.value)}
+                  {v.typeOnly ? ' · Type-only' : null}
+                </li>
+              )
             case 'export-local-name':
               return <li key={i}>Export Local Name: {JSON.stringify(v.value)}</li>
+            case 'export-imported-name':
+              return <li key={i}>Re-export Imported Name: {JSON.stringify(v.value)}</li>
+            case 'export-reexport':
+              return (
+                <li key={i}>
+                  Re-export {v.name === undefined ? '*' : JSON.stringify(v.name)} from{' '}
+                  {JSON.stringify(v.from)}
+                  {v.importName != null ? ` (imported name ${JSON.stringify(v.importName)})` : null}
+                  {v.typeOnly ? ' · Type-only' : null}
+                </li>
+              )
           }
           throw new Error(`Invalid type: ${String(type satisfies never)}`)
         })}
