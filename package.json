@@ -18,7 +18,7 @@
     "@preact/preset-vite": "^2.10.6",
     "@types/autosize": "^4.0.3",
     "es-module-lexer": "^3.0.5",
-    "es-module-lexer-v2": "npm:es-module-lexer@^2.3.2",
+    "es-module-lexer-v2": "npm:es-module-lexer@^3.0.7",
     "oxfmt": "^0.82.0",
     "oxlint": "^1.97.0",
     "oxlint-tsgolint": "^7.0.2009",
