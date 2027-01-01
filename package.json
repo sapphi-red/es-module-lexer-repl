@@ -17,13 +17,13 @@
   "devDependencies": {
     "@preact/preset-vite": "^2.10.6",
     "@types/autosize": "^4.0.3",
-    "es-module-lexer": "^3.0.5",
+    "es-module-lexer": "^3.0.7",
     "es-module-lexer-v2": "npm:es-module-lexer@^2.3.2",
-    "oxfmt": "^0.82.0",
-    "oxlint": "^1.97.0",
-    "oxlint-tsgolint": "^7.0.2009",
-    "typescript": "^7.0.2",
-    "vite": "^8.4.2"
+    "oxfmt": "^0.85.0",
+    "oxlint": "^1.100.0",
+    "oxlint-tsgolint": "^7.1.2000",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
   },
-  "packageManager": "pnpm@10.34.10"
+  "packageManager": "pnpm@10.34.11"
 }
